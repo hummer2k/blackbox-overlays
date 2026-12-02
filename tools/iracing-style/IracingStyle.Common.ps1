@@ -15,7 +15,7 @@ $TextWhite = '#FFF2F2F3'   # iRacing text is slightly off-white
 $TextDim   = '#FF8E8E99'   # secondary labels (column titles)
 $OnYellow  = '#FF16161C'
 $MarkerFill= '#FF1E1E24'
-$Weight    = 'SemiBold'
+$Weight    = 'Medium'    # iRacing's text weight (SemiBold measured ~15% heavier at the same size)
 # results-screen colours: class best lap, personal best / gained, slower / lost; row separators
 $PurpleText = '#FFA66BFF'
 $GreenText  = '#FF52E052'
