@@ -19,7 +19,7 @@ of looking like a second, different UI bolted on top.
 | Overlay | What it shows |
 |---|---|
 | **Relative** | Cars ahead and behind on track, class timeline, iRating/licence, tyres, pit status, gap. Weather (precipitation, track wetness, wind) in the header; incidents, SOF and track temperature in the footer. |
-| **Multi-Class Standings** | Live leaderboard grouped by car class, with best/last lap, gaps and stint info. Lap and laps left in the footer. |
+| **Multi-Class Standings** | Live leaderboard grouped by car class in the style of iRacing's results: class header with drivers and SoF, positions gained/lost, best/last lap (class best in purple), gaps and stint info. Lap and laps left in the footer. |
 | **Spotter** | Side-by-side bars next to the mirror and a rejoin helper when you are stopped or off track. |
 
 Everything else (fuel, delta, inputs, track map, ...) is left to the iRacing UI.
