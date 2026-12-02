@@ -3,9 +3,17 @@
 SimHub overlays for iRacing that look like iRacing's own (2025 UI) black boxes, with the extra data
 of a SimHub plugin.
 
-![Blackbox Multi-Class Standings](docs/standings.png)
+**Multi-class race** - class timeline, class header with drivers and SoF, positions gained/lost:
 
-![Blackbox Relative](docs/relative.png)
+![Blackbox Multi-Class Standings in a multi-class race](docs/standings-multiclass.png)
+
+![Blackbox Relative in a multi-class race](docs/relative-multiclass.png)
+
+**Single-class practice** - no class timeline, just position and car number:
+
+![Blackbox Multi-Class Standings in a single-class practice](docs/standings-singleclass.png)
+
+![Blackbox Relative in a single-class practice](docs/relative-singleclass.png)
 
 ## Another overlay? As if there weren't enough already...
 
