@@ -234,20 +234,17 @@ function New-Layer([string]$name, [object[]]$children) {
   $o['Bindings'] = New-Dict
   $o
 }
-# Nested bands in the bottom colour; band k covers [k/(N+1) .. bottom]. Opacities are chosen so the
-# cumulative coverage grows linearly (= linear top->bottom gradient) without visible steps.
-function Get-ShadeAlphas([int]$n) {
-  $prevA = 0.0
-  for ($k = 1; $k -le $n; $k++) {
-    $a = ($k + 0.5) / ($n + 1)                       # coverage reached in band k (at its middle)
-    [Math]::Round((1 - (1 - $a) / (1 - $prevA)) * 100, 3)
-    $prevA = $a
-  }
-}
-# Gradient fill (top colour + shade bands). $clipTopJs/$clipBottomJs (optional) restrict it to a vertical
+# Gradient fill (top colour + nested shade bands; band k covers [k/(N+1) .. bottom], so each visible step is
+# 1/(N+1) of the height). $clipTopJs/$clipBottomJs (optional) restrict it to a vertical
 # range while keeping the gradient aligned to the whole panel ($heightNc).
+# '#RRGGBB' / '#AARRGGBB' mixed: $a * (1 - $t) + $b * $t, returned as '#FFRRGGBB'
+function Get-MixedColor([string]$a, [string]$b, [double]$t) {
+  Add-Type -AssemblyName System.Drawing
+  $ca = [System.Drawing.ColorTranslator]::FromHtml('#' + $a.Substring($a.Length - 6))
+  $cb = [System.Drawing.ColorTranslator]::FromHtml('#' + $b.Substring($b.Length - 6))
+  '#FF{0:X2}{1:X2}{2:X2}' -f [int][Math]::Round($ca.R * (1 - $t) + $cb.R * $t), [int][Math]::Round($ca.G * (1 - $t) + $cb.G * $t), [int][Math]::Round($ca.B * (1 - $t) + $cb.B * $t)
+}
 function New-GradientFill([string]$prefix, [string]$leftNc, [string]$widthNc, [string]$heightNc, [string]$clipTopJs = '', [string]$clipBottomJs = '', $radiusTop = $null, $radiusBottom = $null) {
-  $alphas = @(Get-ShadeAlphas $ShadeBands)
   $base = New-Rect "$prefix Fill" 0 0 444 300 '#FF2B2B33' 100 $radiusTop
   Set-Js $base 'BackgroundColor' "return isnull(`$prop('benofficial2.BackgroundColor'), '#FF2B2B33')"
   Set-Nc $base 'Left' $leftNc; Set-Nc $base 'Width' $widthNc
@@ -255,7 +252,17 @@ function New-GradientFill([string]$prefix, [string]$leftNc, [string]$widthNc, [s
   else { Set-Nc $base 'Height' $heightNc }
   $base
   for ($k = 1; $k -le $ShadeBands; $k++) {
-    $b = New-Rect "$prefix Shade $k" 0 0 444 100 $PanelBottom $alphas[$k - 1] $radiusBottom
+    # Each band is opaque in its own pre-mixed colour (top -> bottom at its middle). Stacking many faint bands in
+    # the bottom colour instead rounds every blend to 8 bit: small channel steps (blue: 0x33 -> 0x1B) then get stuck
+    # while red/green move on, which tints the upper half blue. Recomputed once a second from the colour setting.
+    $t = ($k + 0.5) / ($ShadeBands + 1)
+    $b = New-Rect "$prefix Shade $k" 0 0 444 100 (Get-MixedColor '#2B2B33' $PanelBottom $t) 100 $radiusBottom
+    Set-Js $b 'BackgroundColor' ("const c = String(isnull(`$prop('benofficial2.BackgroundColor'), '#FF2B2B33')).replace('#', '');`r`n" +
+      "const top = c.slice(-6), bottom = '$($PanelBottom.Substring(3))', t = $([Math]::Round($t, 5).ToString([Globalization.CultureInfo]::InvariantCulture));`r`n" +
+      "let out = '#FF';`r`nfor (let i = 0; i < 6; i += 2) {`r`n" +
+      "  const v = Math.round(parseInt(top.substr(i, 2), 16) * (1 - t) + parseInt(bottom.substr(i, 2), 16) * t);`r`n" +
+      "  out += (v < 16 ? '0' : '') + v.toString(16).toUpperCase();`r`n}`r`nreturn out;")
+    $b['MinimumRefreshIntervalMS'] = 1000.0
     Set-Nc $b 'Left' $leftNc; Set-Nc $b 'Width' $widthNc
     $start = "`$prop('variable.panelHeight') * $k / $($ShadeBands + 1)"
     if ($clipTopJs) {
