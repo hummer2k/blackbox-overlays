@@ -111,6 +111,11 @@ $numRight = [double]$num['Left'] + [double]$num['Width'] - 2
 $hash = Set-NumberStyle $num "getRelativeProp($idx, 'Number')" $isPlayer '[variable.classColor]' "$numRight"
 Insert-Children $vis ([array]::IndexOf(@($vis['Childrens']), $num) + 1) @($hash)
 
+# single class: no timeline, number / flag / name close the gap (Standings.VisibleClassCount = classes in session)
+$relName = Get-Child $vis 'DriverName'
+Set-SingleClassLayout $row $timeline (@('Number', 'Number Hash', 'Country Flag' | ForEach-Object { Get-Child $vis $_ }) + @($relName)) $relName `
+  "isnull(`$prop('benofficial2.Standings.VisibleClassCount'), 0)" $SingleClassDx
+
 Set-Fonts @{ Childrens = $items }
 Write-Dash $rowPath $row
 "Relative Row restyled"

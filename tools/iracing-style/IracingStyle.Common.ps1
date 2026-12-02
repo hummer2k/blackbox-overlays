@@ -412,6 +412,34 @@ function New-ClassTimeline([string]$colorNc, [string]$shapeNc) {
     $marker
   }
 }
+# Adds a dashboard variable (px) to an item's Left, whatever kind of Left it has.
+function Add-LeftVariable($item, [string]$var) {
+  if ($item['Bindings'] -and $item['Bindings'].ContainsKey('Left')) {
+    $f = $item['Bindings']['Left']['Formula']
+    if ($f['Interpreter'] -eq 1) { $f['Expression'] = "return (function(){`r`n$($f['Expression'])`r`n})() + `$prop('variable.$var');" }
+    else { $f['Expression'] = "($($f['Expression'])) + [variable.$var]" }
+  } else { Set-Nc $item 'Left' ("{0} + [variable.$var]" -f ([double]$item['Left']).ToString([Globalization.CultureInfo]::InvariantCulture)) }
+}
+$SingleClassDx = 12   # width of the timeline column between position cell and car number
+# Single-class sessions: the class timeline means nothing, so it is hidden and the car number, flag and name
+# move into its place by $dx (the name column grows by the same amount; everything right of it stays).
+# $classCountJs: JS expression for the number of classes in the session.
+function Set-SingleClassLayout($dash, $timeline, $shiftItems, $nameItem, [string]$classCountJs, [double]$dx) {
+  Add-Var $dash 'multiClass' "return ($classCountJs) > 1;"
+  Add-Var $dash 'singleClassShift' "return ($classCountJs) > 1 ? 0 : -$dx;"
+  foreach ($t in $timeline) {
+    $vis = if ($t['Bindings'].ContainsKey('Visible')) { Get-Expr $t 'Visible' } else { '' }
+    Set-Nc $t 'Visible' $(if ($vis) { "[variable.multiClass] && ($vis)" } else { '[variable.multiClass]' })
+  }
+  foreach ($i in $shiftItems) { Add-LeftVariable $i 'singleClassShift' }
+  Set-NameBadgeRoom $nameItem "`$prop('variable.singleClassShift')"   # width - (-dx)
+  # the '#' only takes the class colour with several classes; otherwise it is coloured like the digits (iRacing)
+  $num  = $shiftItems | Where-Object { $_['Name'] -eq 'Number' }
+  $hash = $shiftItems | Where-Object { $_['Name'] -eq 'Number Hash' }
+  $classColJs = [regex]::Replace((Get-Expr $hash 'TextColor'), '\[variable\.(\w+)\]', "`$prop('variable.`$1')")
+  Set-Js $hash 'TextColor' ("if (`$prop('variable.multiClass')) return $classColJs;`r`n" +
+                            "return (function(){`r`n$(Get-Expr $num 'TextColor')`r`n})();")
+}
 # Car number: smaller, white digits (yellow for the player), '#' in class colour, no coloured box.
 # Returns the extra '#' item; $numRightJs is the JS expression of the digits' right edge.
 function Set-NumberStyle($num, [string]$numberJs, [string]$isPlayerJs, [string]$colorNc, [string]$numRightJs) {

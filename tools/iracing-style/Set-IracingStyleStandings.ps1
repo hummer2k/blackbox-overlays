@@ -246,6 +246,9 @@ $nameItem = Get-Child $row 'Driver Name'
 Add-ToLeft (Get-Child $row 'Country Flag') 6
 Add-ToLeft $nameItem 6
 Set-NameBadgeRoom $nameItem '6'
+# single class: no timeline, number / flag / name close the gap (Standings.VisibleClassCount = classes in session)
+Set-SingleClassLayout $cs $timeline (@('Number', 'Number Hash', 'Country Flag' | ForEach-Object { Get-Child $row $_ }) + @($nameItem)) $nameItem `
+  "isnull(`$prop('benofficial2.Standings.VisibleClassCount'), 0)" $SingleClassDx
 
 # class header: no own background, rounded class badge, dim column titles, thin class-colour underline
 $hdr['Top'] = [double]$ClassGap; $hdr['Height'] = [double]$ClassHdr
