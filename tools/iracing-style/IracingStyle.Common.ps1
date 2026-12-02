@@ -279,8 +279,10 @@ function New-GradientFill([string]$prefix, [string]$leftNc, [string]$widthNc, [s
 # gradient fades uniformly (like iRacing's opacity slider). A faint 1px border sits on top.
 function New-PanelChrome([string]$opacityJs, [string]$widthNc, [string]$heightNc, [string]$leftNc = '0', [string]$name = 'Panel') {
   $fill = New-GradientFill $name $leftNc $widthNc $heightNc '' '' (New-Radius 8 8 8 8) (New-Radius 0 0 8 8)
+  # light 1px outline on the outer edge like iRacing (measured: the edge pixel over the game is clearly lighter than
+  # the panel, the next one +3..4); a faint white was invisible on the anti-aliased edge of the scaled overlay
   $bs = New-Radius 8 8 8 8
-  $bs['BorderColor'] = '#09FFFFFF'; $bs['BorderTop'] = 1; $bs['BorderBottom'] = 1; $bs['BorderLeft'] = 1; $bs['BorderRight'] = 1
+  $bs['BorderColor'] = '#1AFFFFFF'; $bs['BorderTop'] = 1; $bs['BorderBottom'] = 1; $bs['BorderLeft'] = 1; $bs['BorderRight'] = 1
   $border = New-Rect "$name Border" 0 0 444 300 '#00000000' 100 $bs
   if ($leftNc -ne '0') { Set-Nc $border 'Left' $leftNc }
   Set-Nc $border 'Width' $widthNc; Set-Nc $border 'Height' $heightNc
