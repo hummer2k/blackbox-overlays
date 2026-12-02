@@ -20,6 +20,13 @@ param(
   [string]$Font = 'Inter'
 )
 . (Join-Path $PSScriptRoot 'IracingStyle.Common.ps1')
+# Standings rows get more air than the Relative (title row and footer stay at the common height, see main)
+$CommonR = $R
+$RowR    = 28
+$R       = $RowR
+# slightly smaller type than the Relative: names / positions 13px, timing 12px
+$NameSize = 13.0
+$TimeSize = 12.0
 
 $SourceDir = (Resolve-Path $SourceDir).Path
 if (-not (Test-Path $TargetDir)) { New-Item -ItemType Directory $TargetDir | Out-Null }
@@ -37,12 +44,12 @@ $ColSteps = [ordered]@{ 'Country Flag' = 1; 'Driver Name' = 2; 'OutLap' = 2; 'Jo
                         'Tire Compound' = 9; 'Pit Status' = 10; 'Pit Time' = 11 }
 $HdrSteps = [ordered]@{ 'Gap' = 4; 'Interval' = 5; 'Best' = 6; 'Last' = 7; 'Delta' = 8; 'Pit' = 10; 'Pit Time' = 11 }
 $ColExtra = 11 * $ColGap
-$PcExtra  = 6            # position change column 25 -> 31 so two digits fit in the pill
+$PcExtra  = 6            # position change column 25 -> 31 so "+12" fits
 $DeltaExtra = 8          # delta pill 34 -> 42: some padding around '+0.1'
 $Widen    = $Shift + 2 * $TimeExtra + $DeltaExtra + $RatingExtra + $ColExtra   # total extra row width (incl. larger rating badge)
 $NewW     = $OrigW + $Widen
-$ClassGap = 4            # space above each class block
-$ClassHdr = 24           # class header height (badge, SOF, drivers, column titles)
+$ClassGap = 0            # space above each class block (the header itself has the air, centred)
+$ClassHdr = 30           # class header height (pill, drivers, SoF)
 
 $ci         = "`$prop('variable.ClassIdx')"
 $ri         = "(repeatindex() - 1)"
@@ -60,7 +67,7 @@ for (let i = 0; i < $limitExpr; i++)
 	const visibleRowCount = isnull(getStandingsClassProp(i, 'VisibleRowCount'), 0);
 	if (visibleRowCount > 0)
 	{
-		offset += $ClassGap + visibleRowCount * $R;
+		offset += $ClassGap + visibleRowCount * $RowR;
 		if (isDividerVisible(i)) offset += 3;
 		if (classHeaderVisible) offset += $ClassHdr;
 	}
@@ -81,6 +88,9 @@ Initialize-Target $SourceDir $TargetDir "$name.djson"
 $csPath = Join-Path $TargetDir 'Class Standings.djson'
 $cs = Read-Dash $csPath
 $cs['BaseWidth'] = [int]($cs['BaseWidth'] + $Widen)
+# room for a full class block with the taller rows (benofficial2 sized it for 20px rows)
+$ClassDashH = [int][Math]::Ceiling($cs['BaseHeight'] * $RowR / 20)
+$cs['BaseHeight'] = $ClassDashH
 (Get-Var $cs 'dashboardWidth')['ValueExpression']['Expression'] = "$NewW"
 (Get-Var $cs 'PlayerNameTextColor')['ValueExpression']['Expression'] = "'#FFCC00'"
 $v = Get-Var $cs 'variableWidth'
@@ -100,8 +110,8 @@ foreach ($vn in $hiddenW.Keys) {
 }
 # class badge width: benofficial2 scales a measured text size for Roboto (x0.54); Inter is ~15% wider
 $cn = Get-Var $cs 'ClassNameWidth'
-$cn['ValueExpression']['Expression'] = $cn['ValueExpression']['Expression'].Replace('textSize * 0.54 + 4', 'textSize * 0.62 + 10')
-if ($cn['ValueExpression']['Expression'] -notmatch '0\.62') { throw 'ClassNameWidth patch failed' }
+$cn['ValueExpression']['Expression'] = $cn['ValueExpression']['Expression'].Replace('textSize * 0.54 + 4', 'textSize * 0.52 + 4')
+if ($cn['ValueExpression']['Expression'] -notmatch '0\.52') { throw 'ClassNameWidth patch failed' }
 
 $root   = $cs['Screens'][0]['Items'][0]
 $rowRep = Get-Child $root 'Row Repeat'
@@ -129,7 +139,8 @@ foreach ($c in @($row['Childrens'])) {
 (Get-Child $row 'Driver Name')['FontSize'] = $NameSize
 
 $pos = Get-Child $row 'Position In Class'
-$pos['Left'] = [double]$PosLeft; $pos['Width'] = [double]$PosW; $pos['FontSize'] = $NameSize; $pos['HorizontalAlignment'] = 1
+$pos['Left'] = 1.0; $pos['Width'] = [double]($PosW + $PosLeft - 1);   # same box as the player's position cell
+ $pos['FontSize'] = $NameSize; $pos['HorizontalAlignment'] = 1
 Set-Js $pos 'TextColor' "return ($isPlayer) ? '$OnYellow' : '$TextWhite';"
 
 # larger, outlined rating badge: everything right of it moves along
@@ -145,8 +156,30 @@ foreach ($n in $ColSteps.Keys) { Add-ToLeft (Get-Child $row $n) ($ColSteps[$n] *
 # benofficial2's logo sits 3px further left of the rating than in the Relative
 foreach ($n in 'OutLap', 'Joker', 'Car Logo') { Add-ToLeft (Get-Child $row $n) 3 }
 
-# best / last lap highlights (purple / green) as rounded pills instead of full-height blocks
-foreach ($n in 'Best Lap Time', 'Last Lap Time', 'Delta Lap Time') { Set-Pill (Get-Child $row $n); Set-PillTextWhite (Get-Child $row $n) }
+# best / last / delta highlights as coloured text like iRacing's results (class best lap: purple with a bolt)
+$best = Get-Child $row 'Best Lap Time'
+# bolt icon (tools\iracing-style\New-BoltIcon.ps1), 9x12 near the column's left edge; the right-aligned time
+# (8 x 7.2px at 12px + 1px padding in 72px) leaves 13.4px for it, so ~3px air like iRacing
+$bolt = New-Image 'Best Lap Bolt' 1 (($R - 12) / 2) 9 12 'library:benofficial2\Icons\Bolt Purple.png'
+Set-Nc $bolt 'Left' ((Get-Expr $best 'Left') + ' + 1')
+Set-Js $bolt 'Visible' ("if (!isnull(`$prop('benofficial2.Standings.BestVisible'), true)) return false;`r`n" +
+                        "return (function(){`r`n$(Get-Expr $best 'BackgroundColor')`r`n})() == '#73FF00FF';")
+Insert-Children $row ([array]::IndexOf(@($row['Childrens']), $best) + 1) @($bolt)
+foreach ($n in 'Best Lap Time', 'Last Lap Time', 'Delta Lap Time') { Set-TimingTextColor (Get-Child $row $n) }
+# times right-aligned, so the bolt fits in front of the best lap
+foreach ($n in 'Best Lap Time', 'Last Lap Time') {
+  $t = Get-Child $row $n; $t['HorizontalAlignment'] = 2; $p = New-Dict; $p['PaddingRight'] = 1; $t['TextPadding'] = $p
+}
+# the whole row in the position cell's tint (like iRacing's results), the position cell itself only for the player
+# (edge to edge inside the panel's 1px border)
+$rowBg = New-Rect 'Row Background' 1 0 $NewW $R $CellTint
+Set-Nc $rowBg 'Width' '[variable.headerWidth] - 2'
+Insert-Children $row 1 @($rowBg)
+# thin separator between rows (not below the last row of a class)
+$sep = New-Rect 'Row Separator' 0 ($R - 1) $NewW 1 $SepColor
+Set-Nc $sep 'Width' '[variable.headerWidth]'
+Set-Js $sep 'Visible' "return repeatindex() < isnull(getStandingsClassProp($ci, 'VisibleRowCount'), 0);"
+Insert-Children $row 1 @($sep)
 Set-PitPills $row
 Set-IracingTyreIcons $row
 # keep long names clear of the OUT badge (31px); the joker icon is already accounted for by benofficial2
@@ -159,13 +192,18 @@ Add-Var $cs 'classColor' "return isnull(getClassColor($ci), '#FFFFFF')"
 # classes are sorted fastest first, so the class index is iRacing's class rank (marker shape)
 Add-Var $cs 'classShape' "return ($ci) % 3"
 $timeline = New-ClassTimeline '[variable.classColor]' '[variable.classShape]'
-Insert-Children $row 2 (@($timeline | Where-Object { $_['Name'] -like 'Class Glow*' }) + @(New-PosCell $isPlayer) + @($timeline | Where-Object { $_['Name'] -notlike 'Class Glow*' }))
+Insert-Children $row 2 (@($timeline | Where-Object { $_['Name'] -like 'Class Glow*' }) + @(New-PosCell $isPlayer '#00FFFFFF') + @($timeline | Where-Object { $_['Name'] -notlike 'Class Glow*' }))
+# player's position cell and row highlight: full row height, from the panel border, square corners
+$posCell = Get-Child $row 'Pos Cell'
+$posCell['Width'] = [double]($PosW + $PosLeft - 1); $posCell['Left'] = 1.0; $posCell['Top'] = 0.0; $posCell['Height'] = [double]$R
+$posCell.Remove('BorderStyle') | Out-Null
+$hl['Top'] = 0.0; $hl['Height'] = [double]$R; $hl.Remove('BorderStyle') | Out-Null
 
 $num = Get-Child $row 'Number'
 $hash = Set-NumberStyle $num "getStandingsProp($ci, $ri, 'Number')" $isPlayer '[variable.classColor]' "(49 + $Shift - 25) + 34 - 2"
 Insert-Children $row ([array]::IndexOf(@($row['Childrens']), $num) + 1) @($hash)
 
-# position change (race): green / red pill like the delta, white caret + number, placed right of
+# position change (race): coloured text like iRacing's results (+1 green, -1 red, +-0 dim), placed right of
 # the rating badge instead of on the class colour. benofficial2 reserves its 25px column in front of the car
 # number via PositionChangeOffset (0 visible / -25 hidden): that column is now always gone (-25 fixed for
 # everything up to the rating), and PositionChangeOffset instead makes room for the pill after the rating, so the
@@ -182,22 +220,32 @@ foreach ($n in 'Number', 'Country Flag', 'Driver Name', 'OutLap', 'Joker', 'Car 
 # same spot the first timing column would take without the pill
 Set-Nc $pcGroup 'Left' ((Get-Expr (Get-Child $row 'Gap to Leader') 'Left').Replace($pcoNc, '(-25)'))
 $pcJs = "const change = isnull(getStandingsProp($ci, $ri, 'PositionChange'), 0);"
-$pill = Get-Child $pcGroup 'RectangleItem'
-$pill['Left'] = 0.0; $pill['Top'] = 2.0; $pill['Width'] = $pcW; $pill['Height'] = [double]($R - 4)
-# benofficial2's fill colours are the delta's (green #7352E052 / red #73FF6345): keep them, round like the delta
-$pill['BorderStyle'] = New-Radius 4 4 4 4
+# benofficial2's background block and caret are not needed for plain text
+$pcGroup['Childrens'] = @(@($pcGroup['Childrens']) | Where-Object { $_['Name'] -notin 'RectangleItem', 'Caret' })
 $pcText = Get-Child $pcGroup 'Position Change'
 $pcText['Bindings'].Remove('Left') | Out-Null
-$pcText['Left'] = 11.0; $pcText['Width'] = $pcW - 13; $pcText['Top'] = 0.0; $pcText['Height'] = [double]$R
-$pcText['HorizontalAlignment'] = 1; $pcText['TextColor'] = $TextWhite
-Set-TimingMonospace $pcText
-$caret = Get-Child $pcGroup 'Caret'
-foreach ($b in 'Left', 'Top') { $caret['Bindings'].Remove($b) | Out-Null }
-$caret['Left'] = 5.0; $caret['Width'] = 7.0; $caret['Height'] = 7.0; $caret['Top'] = ($R - 7) / 2
+# like iRacing only the sign is coloured: sign right-aligned up to x=13, the number (white) right after it
+$pcText['Left'] = 13.0; $pcText['Width'] = $pcW - 13; $pcText['Top'] = 0.0; $pcText['Height'] = [double]$R
+$pcText['HorizontalAlignment'] = 0; $pcText['Font'] = $Font; $pcText['FontWeight'] = $Weight; $pcText['FontSize'] = $TimeSize
+Set-Js $pcText 'Text' "$pcJs`r`nreturn '' + Math.abs(change);"
+Set-Js $pcText 'TextColor' "$pcJs`r`nreturn change == 0 ? '$TextDim' : '$TextWhite';"
+$pcSign = Copy-Deep $pcText
+$pcSign['Name'] = 'Position Change Sign'; $pcSign['Left'] = 0.0; $pcSign['Width'] = 13.0; $pcSign['HorizontalAlignment'] = 2
+# the script stays ASCII (Windows PowerShell reads BOM-less files as ANSI): build the plus-minus sign here
+$plusMinus = [string][char]0xB1
+Set-Js $pcSign 'Text' "$pcJs`r`nreturn change > 0 ? '+' : change < 0 ? '-' : '$plusMinus';"
+Set-Js $pcSign 'TextColor' "$pcJs`r`nreturn change > 0 ? '$GreenText' : change < 0 ? '$RedText' : '$TextDim';"
+$pcGroup['Childrens'] = @($pcSign) + @($pcGroup['Childrens'])
 $pco = Get-Var $cs 'PositionChangeOffset'
 $e = $pco['ValueExpression']['Expression']
 if ($e -notmatch ',0,-25\)$') { throw "PositionChangeOffset patch failed: $e" }
 $pco['ValueExpression']['Expression'] = $e -replace ',0,-25\)$', ",$($pcW + $ColGap - 25),-25)"
+
+# a little more air between the car number and the flag / name (the name column gives it back)
+$nameItem = Get-Child $row 'Driver Name'
+Add-ToLeft (Get-Child $row 'Country Flag') 6
+Add-ToLeft $nameItem 6
+Set-NameBadgeRoom $nameItem '6'
 
 # class header: no own background, rounded class badge, dim column titles, thin class-colour underline
 $hdr['Top'] = [double]$ClassGap; $hdr['Height'] = [double]$ClassHdr
@@ -223,12 +271,59 @@ foreach ($n in $HdrSteps.Keys) { Add-ToLeft (Get-Child $hdr $n) ($HdrSteps[$n] *
 # "STINT" is right-aligned with 5px padding in 36px - too narrow for Inter: grow it to the left
 $stint = Get-Child $hdr 'Pit'
 Add-ToLeft $stint -10; $stint['Width'] = [double]$stint['Width'] + 10
+# column titles only once: in the header row of the first visible class, right of its pill
+Add-Var $cs 'isFirstClass' ("const ci = $ci;`nfor (let i = 0; i < ci; i++)`n" +
+                            "  if (isnull(getStandingsClassProp(i, 'VisibleRowCount'), 0) > 0) return false;`nreturn true;")
+$titleNames = 'Gap', 'Interval', 'Best', 'Last', 'Delta', 'Pit', 'Pit Time'
+$columnTitles = foreach ($n in $titleNames) {
+  $ct = Get-Child $hdr $n
+  $ct['Top'] = [double](($ClassHdr - 20) / 2)
+  $vis = if ($ct['Bindings'].ContainsKey('Visible')) { Get-Expr $ct 'Visible' } else { '' }
+  Set-Nc $ct 'Visible' $(if ($vis) { "[variable.isFirstClass] && ($vis)" } else { '[variable.isFirstClass]' })
+  $ct
+}
+
+# class header like iRacing's results: translucent class-colour pill with the class symbol and name,
+# then "13 Drivers" and "3,005 SoF"; a thin separator instead of the class-colour underline
+# pill at x=8, 16px high (4px air above/below); symbol 5px from its left edge, name 4px after the symbol,
+# ~8px after the name. ClassNameWidth = measured name width (Inter SemiBold 12px ~ textSize * 0.52) + 4.
+$pillL = 8
+$pillW = '[variable.ClassNameWidth] + 21'
+$classPill = New-Rect 'Class Pill' $pillL (($ClassHdr - 16) / 2) 100 16 '#33FFFFFF' 100 (New-Radius 4 4 4 4)
+Set-Nc $classPill 'Width' $pillW
+Set-Js $classPill 'BackgroundColor' "const c = String(isnull(getClassColor($ci), '#FFFFFF'));`r`nreturn c.charAt(0) == '#' ? '#33' + c.slice(-6) : '#33FFFFFF';"
+# symbol: same shapes as the timeline markers (circle / square / diamond by class rank), filled
+$symbols = foreach ($s in @(@('Class Symbol Circle', 8, 4, 0, 0), @('Class Symbol Square', 7, 1, 0, 1), @('Class Symbol Diamond', 6, 1, 45, 2))) {
+  $sy = New-Rect $s[0] ($pillL + 9 - $s[1] / 2) ($ClassHdr / 2 - $s[1] / 2) $s[1] $s[1] '#FFFFFFFF' 100 (New-Radius $s[2] $s[2] $s[2] $s[2])
+  if ($s[3]) { $sy['UseRotation'] = $true; $sy['Rotation'] = [double]$s[3] }
+  Set-Nc $sy 'BackgroundColor' '[variable.classColor]'
+  Set-Nc $sy 'Visible' "[variable.classShape] = $($s[4])"
+  $sy
+}
+$className = New-Text 'Class Name' ($pillL + 17) 0 100 $ClassHdr '' '#FFFFFFFF' 12.0 0
+Set-Js $className 'Text' (Get-Expr (Get-Child $hdr 'Car Class') 'Text')
+Set-Nc $className 'TextColor' '[variable.classColor]'
+Set-Nc $className 'Width' '[variable.ClassNameWidth]'
+$countJs = "const count = isnull(getStandingsClassProp($ci, 'DriverCount'), 0);"
+$drivers = New-Text 'Driver Count' 0 0 90 $ClassHdr '' $TextWhite 13.0 0
+Set-Nc $drivers 'Left' "$pillW + $($pillL + 10)"
+Set-Js $drivers 'Text' "$countJs`r`nreturn count + (count == 1 ? ' Driver' : ' Drivers');"
+# Inter SemiBold 13px: '1' 5.5px, other digits ~8.4px, ' Drivers' 48.8px, ' Driver' 41.7px (measured)
+$sof = New-Text 'SoF' 0 0 90 $ClassHdr '' $TextDim 13.0 0
+Set-Js $sof 'Left' ("$countJs`r`nlet w = 0;`r`nfor (const ch of String(count)) w += ch == '1' ? 5.5 : 8.4;`r`n" +
+                    "return `$prop('variable.ClassNameWidth') + 21 + $($pillL + 10) + w + (count == 1 ? 41.7 : 48.8) + 12;")
+Set-Js $sof 'Text' ("const sof = Math.round(Number(isnull(getStandingsClassProp($ci, 'SOF'), 0)));`r`n" +
+                    "return (sof > 0 ? String(sof).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '--') + ' SoF';")
+$hdrSep = New-Rect 'Header Separator' 0 ($ClassHdr - 1) $NewW 1 $SepColor
+Set-Nc $hdrSep 'Width' '[variable.headerWidth]'
+$hdr['Childrens'] = @(@($hdr['Childrens']) | Where-Object { $_['Name'] -eq 'Background' }) + @($classPill) + @($symbols) + @($className, $drivers, $sof, $hdrSep) + @($columnTitles)
 
 Set-Fonts @{ Childrens = @($root) }
 Write-Dash $csPath $cs
 "Class Standings restyled"
 
 # ---------------- main ----------------
+$R = $CommonR   # title row and footer cells as in the Relative
 $mainPath = Join-Path $TargetDir "$name.djson"
 $main = Read-Dash $mainPath
 $layer  = $main['Screens'][0]['Items'][0]
@@ -251,6 +346,7 @@ Add-Var $main 'panelHeight' ((Get-BlockLoopJs "isnull(`$prop('benofficial2.Stand
 # class blocks: new vertical layout
 $w = $repeat['Childrens'][0]
 $w['Width'] = [double]($w['Width'] + $Widen)
+$w['Height'] = [double]$ClassDashH   # same as the class dashboard, so it is not scaled
 Set-Js $w 'Top' ((Get-BlockLoopJs 'repeatindex() - 1') + 'return offset;')
 
 $chrome = New-PanelChrome "return isnull(`$prop('benofficial2.Standings.BackgroundOpacity'), 88)" '[variable.rowWidth]' '[variable.panelHeight]'
@@ -268,7 +364,10 @@ Set-Nc $footer 'Top' "[variable.panelHeight] - $($FooterH - $CellGap)"
 Set-Nc $footer 'Width' '[variable.rowWidth]'
 Insert-Children $layer (@($layer['Childrens']).Count) @($footer)
 
-Update-Metadata $main (Join-Path $TargetDir "$name.djson.metadata") $NewW ([Math]::Round(695 * $R / 20) + $HeaderH - 20)
+# design size = room for 25 rows in 3 classes (e.g. 15 + 5 + 5); rows below it are cut off. SimHub scales the
+# overlay into its window by this size, so sizing it for the maximum (4 classes x 25 rows) would make everything
+# tiny; at 1.25x this needs a ~1310px high window, which still fits a 1440p screen.
+Update-Metadata $main (Join-Path $TargetDir "$name.djson.metadata") $NewW ($HeaderH + 3 * $ClassHdr + 25 * $RowR + $FooterH)
 Set-Fonts @{ Childrens = @($layer) }
 Write-Dash $mainPath $main
 "Standings main restyled (BaseSize $($main['BaseWidth'])x$($main['BaseHeight']))"

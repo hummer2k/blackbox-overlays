@@ -16,6 +16,11 @@ $TextDim   = '#FF8E8E99'   # secondary labels (column titles)
 $OnYellow  = '#FF16161C'
 $MarkerFill= '#FF1E1E24'
 $Weight    = 'SemiBold'
+# results-screen colours: class best lap, personal best / gained, slower / lost; row separators
+$PurpleText = '#FFA66BFF'
+$GreenText  = '#FF52E052'
+$RedText    = '#FFFF6345'
+$SepColor   = '#17FFFFFF'
 
 # --- metrics: measured on the iRacing boxes (row pitch 28px) and scaled to R ---
 $R         = 24          # row height (benofficial2 original: 20)
@@ -75,6 +80,11 @@ function New-Text([string]$name, $left, $top, $w, $h, [string]$text, [string]$co
   $o['IsTextItem'] = $true; $o['Font'] = $Font; $o['FontWeight'] = $weight; $o['FontSize'] = $size
   $o['Text'] = $text; $o['TextColor'] = $color; $o['HorizontalAlignment'] = $halign; $o['VerticalAlignment'] = 1
   $o['BackgroundColor'] = '#00FFFFFF'
+  Complete-Item $o $name $left $top $w $h
+}
+function New-Image([string]$name, $left, $top, $w, $h, [string]$image) {   # $image e.g. 'library:benofficial2\Icons\X.png'
+  $o = New-Base 'ImageItem'
+  $o['Image'] = $image; $o['AutoSize'] = $false; $o['BackgroundColor'] = '#00FFFFFF'
   Complete-Item $o $name $left $top $w $h
 }
 function New-Group([string]$name, $left, $top, $w, $h, [object[]]$children) {
@@ -297,22 +307,29 @@ function New-FooterCells([object[]]$cells, [string]$widthNc) {
 }
 
 # Position cell: only left corners rounded, subtle +4% lift, solid yellow for the player. 1px hairline between rows.
-function New-PosCell([string]$isPlayerJs) {
-  $c = New-Rect 'Pos Cell' $PosLeft 0.5 $PosW ($R - 1) '#06FFFFFF' 100 (New-Radius 4 0 4 0)   # iRacing: +4 over the panel
-  Set-Js $c 'BackgroundColor' "return ($isPlayerJs) ? '$Yellow' : '#06FFFFFF'"
+$CellTint = '#06FFFFFF'   # iRacing: position cell +4 over the panel
+function New-PosCell([string]$isPlayerJs, [string]$otherColor = $CellTint) {
+  $c = New-Rect 'Pos Cell' $PosLeft 0.5 $PosW ($R - 1) $otherColor 100 (New-Radius 4 0 4 0)
+  Set-Js $c 'BackgroundColor' "return ($isPlayerJs) ? '$Yellow' : '$otherColor'"
   $c
 }
 # coloured badge (PIT, TOW, best/last lap) as a rounded pill, vertically inset like the rating badge
+$PillH = 20   # badges keep this height in taller rows and are centred
 function Set-Pill($item) {
-  $item['Top'] = 2.0; $item['Height'] = [double]($R - 4); $item['BorderStyle'] = New-Radius 4 4 4 4
+  $item['Top'] = [double](($R - $PillH) / 2); $item['Height'] = [double]$PillH; $item['BorderStyle'] = New-Radius 4 4 4 4
 }
-# Text on a coloured pill stays off-white, also in the player's row (yellow on purple/green/red is hard to read).
-function Set-PillTextWhite($item) {
+# benofficial2's purple / green / red highlight blocks become coloured text (iRacing results style): the
+# background binding is kept as the colour source, the text takes that colour (also in the player's row).
+function Set-TimingTextColor($item) {
   $bg = $item['Bindings']['BackgroundColor']['Formula']; $tc = $item['Bindings']['TextColor']['Formula']
-  if ($bg['Interpreter'] -ne 1 -or $tc['Interpreter'] -ne 1) { throw "$($item['Name']): pill colours are not JS bindings" }
-  $tc['Expression'] = "const pill = String((function(){`r`n$($bg['Expression'])`r`n})() || '');`r`n" +
-                      "if (pill && pill != 'Transparent' && !/^#00/i.test(pill)) return '$TextWhite';`r`n" +
+  if ($bg['Interpreter'] -ne 1 -or $tc['Interpreter'] -ne 1) { throw "$($item['Name']): highlight colours are not JS bindings" }
+  $tc['Expression'] = "const hl = String((function(){`r`n$($bg['Expression'])`r`n})() || '').toUpperCase();`r`n" +
+                      "if (hl.endsWith('FF00FF')) return '$PurpleText';`r`n" +
+                      "if (hl.endsWith('52E052')) return '$GreenText';`r`n" +
+                      "if (hl.endsWith('FF6345')) return '$RedText';`r`n" +
                       "return (function(){`r`n$($tc['Expression'])`r`n})();"
+  $item['Bindings'].Remove('BackgroundColor') | Out-Null
+  $item['BackgroundColor'] = '#00000000'
 }
 # PIT / TOW inside benofficial2's 'Pit Status' group
 function Set-PitPills($row) {
@@ -331,7 +348,7 @@ function Set-RatingStyle($rating, [int]$extra = $RatingExtra) {
   if ($borderBinding['Interpreter'] -ne 1) { throw 'rating border colour is not a JS binding' }
   Set-Js $rating 'BackgroundColor' "const c = String((function(){`r`n$borderJs`r`n})() || '');`r`nreturn c.length >= 7 ? '#29' + c.replace('#', '').slice(-6) : 'Transparent';"
   # iRacing: same ~10px digit height, but regular weight (not semibold)
-  $rating['Top'] = 2.0; $rating['Height'] = [double]($R - 4); $rating['FontSize'] = 12.0
+  $rating['Top'] = [double](($R - $PillH) / 2); $rating['Height'] = [double]$PillH; $rating['FontSize'] = 12.0
   $rating['Font'] = $Font; $rating['FontWeight'] = 'Normal'
   # benofficial2's Relative badge has 1px bottom padding, the Standings badge none: centre the text in both
   $rating.Remove('TextPadding') | Out-Null
