@@ -81,6 +81,10 @@ Set-NameBadgeRoom (Get-Child $vis 'DriverName') "(getRelativeProp($idx, 'OutLap'
 
 # timing value in the lighter column: starts 4px right of the pit/lap column, right-aligned, fixed-pitch digits
 $gapTxt = Get-Child $vis 'GapToPlayer'
+# gaps over a minute with tenths like iRacing ("2:37.9" instead of "2:37")
+$gf = $gapTxt['Bindings']['Text']['Formula']
+if ($gf['Expression'] -notmatch 'toshorttime\(secondstotimespan\(gap\), 0, 0, 1\)') { throw 'gap format patch failed' }
+$gf['Expression'] = $gf['Expression'].Replace('toshorttime(secondstotimespan(gap), 0, 0, 1)', 'toshorttime(secondstotimespan(gap), 1, 0, 1)')
 Add-ToLeft $gapTxt 4
 $gapTxt['HorizontalAlignment'] = 2
 $gpad = New-Dict; $gpad['PaddingRight'] = 6; $gapTxt['TextPadding'] = $gpad
@@ -180,7 +184,14 @@ if (@($wx.Values | Where-Object { -not (Test-Path $_) }).Count -eq 0) {
   $wetVal    = "Math.max(0, (100 / 6) * (isnull(`$prop('GameRawData.Telemetry.TrackWetness'), 0) - 1))"
   $precipVis = "!(isnull(`$prop('benofficial2.Precipitation.HideWhenZero'), true) && $precipVal == 0)"
   $wetVis    = "!(isnull(`$prop('benofficial2.TrackWetness.HideWhenZero'), true) && $wetVal == 0)"
-  $windW = 112; $pctW = 74; $right = "`$prop('variable.headerWidth') - 10"   # ~22px air between the items
+  # right-aligned like iRacing: the items are laid out from the right edge by their actual text width
+  # (Inter 13px glyph widths, measured on SemiBold - Medium is ~1% narrower), icon 16px + 5px, 18px between the items
+  $right = "`$prop('variable.headerWidth') - 12"; $gap = 18; $groupW = 140
+  $twJs = "const tw = (s) => { const w = { '0': 8.58, '1': 5.5, '2': 8.1, '3': 8.27, '4': 8.66, '5': 7.96, '6': 8.32, '7': 7.49, " +
+          "'8': 8.32, '9': 8.32, '%': 13.06, ' ': 3.28, 'N': 9.87, 'E': 7.87, 'S': 8.46, 'W': 13.26, 'k': 7.4, 'm': 11.71, " +
+          "'p': 8.11, 'h': 7.96, '/': 4.93 }; let x = 0; for (const ch of String(s)) x += (w[ch] || 8.5); return x; };`r`n"
+  $windWJs   = "21 + tw(`$prop('variable.windText'))"
+  $wetWJs    = "(($wetVis) ? 21 + tw(`$prop('variable.wetText')) + $gap : 0)"
   function New-WeatherItem([string]$name, [string]$srcPath, [string]$imgName, [string]$textJs, [double]$w, [string]$leftJs, [string]$visJs) {
     $srcDash = Read-Dash $srcPath
     $icon = Copy-Deep (Find-Item @{ Childrens = $srcDash['Screens'][0]['Items'] } $imgName)
@@ -192,14 +203,18 @@ if (@($wx.Values | Where-Object { -not (Test-Path $_) }).Count -eq 0) {
     if ($visJs) { Set-Js $g 'Visible' "return $visJs" }
     $g
   }
-  $windItem = New-WeatherItem 'Wind' $wx.Wind 'Wind Arrow' "return ''" $windW "return $right - $windW" ''
-  # the original wind text binding defines windDirectionFromRadians() in its PreExpression: copy the whole binding
-  $origWind = Find-Item @{ Childrens = (Read-Dash $wx.Wind)['Screens'][0]['Items'] } 'Wind Text'
-  (Get-Child $windItem 'Wind Value')['Bindings']['Text'] = Copy-Deep $origWind['Bindings']['Text']
+  # texts once as dashboard variables, so the positions can measure them. The original wind text binding defines
+  # windDirectionFromRadians() in its PreExpression: both go into the variable.
+  $origWind = (Find-Item @{ Childrens = (Read-Dash $wx.Wind)['Screens'][0]['Items'] } 'Wind Text')['Bindings']['Text']['Formula']
+  Add-Var $main 'windText' ($origWind['PreExpression'] + "`r`nreturn (function(){`r`n" + $origWind['Expression'] + "`r`n})();")
+  Add-Var $main 'wetText' "return ($wetVal).toFixed(0) + '%';"
+  Add-Var $main 'precipText' "return ($precipVal * 100).toFixed(0) + '%';"
   $header['Childrens'] = @($header['Childrens']) + @(
-    (New-WeatherItem 'Precip' $wx.Precip 'Rain Cloud' "return ($precipVal * 100).toFixed(0) + '%'" $pctW "return $right - $windW - (($wetVis) ? $pctW : 0) - $pctW" $precipVis),
-    (New-WeatherItem 'Wetness' $wx.Wet 'Rain Drops' "return ($wetVal).toFixed(0) + '%'" $pctW "return $right - $windW - $pctW" $wetVis),
-    $windItem
+    (New-WeatherItem 'Precip' $wx.Precip 'Rain Cloud' "return `$prop('variable.precipText')" $groupW `
+       "$twJs return $right - ($windWJs) - $gap - $wetWJs - (21 + tw(`$prop('variable.precipText')));" $precipVis),
+    (New-WeatherItem 'Wetness' $wx.Wet 'Rain Drops' "return `$prop('variable.wetText')" $groupW `
+       "$twJs return $right - ($windWJs) - $gap - (21 + tw(`$prop('variable.wetText')));" $wetVis),
+    (New-WeatherItem 'Wind' $wx.Wind 'Wind Arrow' "return `$prop('variable.windText')" $groupW "$twJs return $right - ($windWJs);" '')
   )
   "Weather added to header"
 } else { "Weather widgets not found next to the source - header without weather" }
